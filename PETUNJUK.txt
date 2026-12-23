@@ -1,0 +1,25 @@
+SURVEY CEPAT — PROTOTIPE ANDROID (PWA)
+
+Isi:
+- index.html: aplikasi utama
+- manifest.webmanifest dan sw.js: dukungan instalasi PWA
+
+Fitur:
+- 3 tombol besar; satu tekan mengambil GPS dan menyimpan waktu.
+- Foto opsional setelah titik kategori Ruko disimpan.
+- Data dan foto disimpan lokal di browser (IndexedDB).
+- Ekspor CSV (dapat dibuka di Excel) dan KML (Google Earth).
+- Peta OpenStreetMap (bukan Google Hybrid); peta memerlukan internet.
+
+PENTING UNTUK MEMASANG DI ANDROID:
+1. File PWA perlu disajikan melalui alamat HTTPS. Membuka index.html langsung dari folder tidak mengaktifkan instalasi PWA dan GPS bisa dibatasi.
+2. Unggah isi folder ini ke hosting HTTPS statis yang Anda percaya (misalnya layanan hosting statis), lalu buka URL tersebut di Chrome Android.
+3. Di Chrome pilih menu ⋮ > Tambahkan ke layar utama / Install app.
+4. Izinkan akses lokasi. Uji saat berhenti di tempat yang aman.
+5. Data tersimpan di browser/perangkat yang sama. Jangan hapus data situs/browser sebelum mengekspor cadangan.
+6. Peta OSM memerlukan koneksi internet. Data survei tetap tersimpan lokal.
+
+Catatan:
+- CSV berisi kategori, waktu, koordinat, akurasi, dan status foto; foto tidak ikut di CSV/KML.
+- KML memuat titik, nama kategori, dan waktu.
+- Ini prototipe awal, belum diuji pada semua model Android. Uji beberapa titik dan ekspor sebelum dipakai untuk survei penting.
