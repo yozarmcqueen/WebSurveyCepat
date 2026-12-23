@@ -45,11 +45,19 @@ footer{font-size:12px;color:#6a7482;padding:12px 2px 28px}
 <button id="kmlBtn">Ekspor KML</button>
 <button id="refreshBtn">Perbarui peta</button>
 </div>
+<h2>Cadangan data &amp; foto</h2>
+<div class="actions">
+<button id="backupBtn">⬇ Backup ZIP</button>
+<button id="restoreBtn">⬆ Pulihkan ZIP</button>
+<input id="restoreInput" type="file" accept=".zip,application/zip" hidden>
+</div>
+<p class="small">Backup ZIP berisi seluruh titik GPS, waktu, kategori, dan foto asli. Simpan file ZIP di tempat aman. Pemulihan akan menggabungkan data dari backup dengan data yang sudah ada; ID yang sama akan diperbarui.</p>
 <h2>Catatan tersimpan (<span id="count">0</span>)</h2>
 <div class="records" id="records"><p>Belum ada titik.</p></div>
 <div class="actions"><button class="danger" id="clearBtn">Hapus semua data</button></div>
 <footer>Data disimpan di penyimpanan browser pada perangkat ini. Peta memerlukan internet. Ekspor CSV dapat dibuka dengan Excel. Foto hanya tersedia untuk kategori ruko.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const DB='survey-cepat-db', STORE='points';
@@ -76,6 +84,42 @@ $('photoInput').onchange=async e=>{let f=e.target.files[0];if(!f||!pendingPhotoI
 function download(name,content,type){let blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('csvBtn').onclick=async()=>{let pts=await all();if(!pts.length){say('Belum ada data untuk diekspor.');return}let rows=[['Kategori','Tanggal_Waktu','Latitude','Longitude','Akurasi_meter','Foto_tersimpan'],...pts.map(p=>[p.category,new Date(p.time).toISOString(),p.lat,p.lng,p.accuracy||'',p.photo?'Ya':'Tidak'])];let csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');download('survey-cepat.csv','\ufeff'+csv,'text/csv;charset=utf-8');say('CSV berhasil diekspor. Buka file ini dengan Excel. Foto tidak dimasukkan ke CSV.')};
 $('kmlBtn').onclick=async()=>{let pts=await all();if(!pts.length){say('Belum ada data untuk diekspor.');return}let esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');let placemarks=pts.map(p=>`<Placemark><name>${esc(p.category)}</name><description>${new Date(p.time).toLocaleString('id-ID')}${p.photo?' - Foto tersimpan di aplikasi':''}</description><Point><coordinates>${p.lng},${p.lat},0</coordinates></Point></Placemark>`).join('');download('survey-cepat.kml',`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Survey Cepat</name>${placemarks}</Document></kml>`,'application/vnd.google-earth.kml+xml');say('KML berhasil diekspor. Buka dengan Google Earth.')};
+// Backup IndexedDB menjadi ZIP: metadata JSON + berkas foto asli.
+$('backupBtn').onclick=async()=>{
+ try{
+  if(typeof JSZip==='undefined'){say('Komponen ZIP belum termuat. Periksa internet lalu muat ulang aplikasi.');return}
+  const pts=await all(); if(!pts.length){say('Belum ada data untuk di-backup.');return}
+  const zip=new JSZip(), photos=zip.folder('photos');
+  const clean=[];
+  for(let i=0;i<pts.length;i++){
+   const p={...pts[i]};
+   if(p.photo){const match=String(p.photo).match(/^data:([^;]+);base64,(.*)$/);if(match){const ext=(match[1].split('/')[1]||'jpg').replace('jpeg','jpg');const path=`photos/${p.id}.${ext}`;photos.file(`${p.id}.${ext}`,match[2],{base64:true});p.photoPath=path;}else{p.photoBackupWarning=true;}}
+   delete p.photo; clean.push(p);
+  }
+  zip.file('survey-cepat-backup.json',JSON.stringify({format:'survey-cepat-backup',version:1,createdAt:new Date().toISOString(),points:clean},null,2));
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`survey-cepat-backup-${new Date().toISOString().slice(0,10)}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  say(`Backup selesai: ${pts.length} titik, termasuk foto yang tersedia. Simpan ZIP di tempat aman.`);
+ }catch(e){say('Backup gagal: '+e.message)}
+};
+$('restoreBtn').onclick=()=>$('restoreInput').click();
+$('restoreInput').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+  if(typeof JSZip==='undefined')throw new Error('Komponen ZIP belum termuat. Periksa koneksi internet.');
+  if(!confirm('Pulihkan data dari ZIP? Data akan DIGABUNG dengan data yang ada. ID yang sama akan diperbarui.'))return;
+  const zip=await JSZip.loadAsync(file), metaFile=zip.file('survey-cepat-backup.json');if(!metaFile)throw new Error('File backup tidak valid: metadata tidak ditemukan.');
+  const meta=JSON.parse(await metaFile.async('string'));if(meta.format!=='survey-cepat-backup'||!Array.isArray(meta.points))throw new Error('Format backup tidak dikenali.');
+  let restored=0, missing=0;
+  for(const item of meta.points){
+   if(!item.id||typeof item.lat!=='number'||typeof item.lng!=='number')continue;
+   const p={...item,photo:null};
+   if(item.photoPath){const f=zip.file(item.photoPath);if(f){const data=await f.async('base64');const ext=item.photoPath.split('.').pop().toLowerCase();const mime=ext==='png'?'image/png':ext==='webp'?'image/webp':ext==='gif'?'image/gif':'image/jpeg';p.photo=`data:${mime};base64,${data}`;}else missing++;}
+   delete p.photoPath;delete p.photoBackupWarning;await put(p);restored++;
+  }
+  await render();say(`Pemulihan selesai: ${restored} titik dipulihkan${missing?`, ${missing} foto tidak ditemukan di ZIP`:''}.`);
+ }catch(err){say('Pemulihan gagal: '+err.message)}finally{e.target.value=''}
+};
 $('refreshBtn').onclick=render;
 $('clearBtn').onclick=async()=>{if(confirm('Yakin menghapus SEMUA titik dan foto dari aplikasi ini?')){await delAll();await render();say('Semua data di perangkat ini sudah dihapus.')}};
 (async()=>{try{await openDB();initMap();await render();say('Siap. Tekan tombol kategori saat sudah berhenti di lokasi.')}catch(e){say('Aplikasi gagal dimulai: '+e.message)}})();
